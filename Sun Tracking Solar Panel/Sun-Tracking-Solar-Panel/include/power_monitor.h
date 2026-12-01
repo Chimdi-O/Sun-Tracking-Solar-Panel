@@ -3,6 +3,8 @@
 #include <Wire.h>
 #include <Adafruit_INA219.h>
 
+// solar panel should be in parallel with a 10k resistor
+
 struct Reading{ 
     float bus_voltage; //  V
     float shunt_voltage; // mV

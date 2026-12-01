@@ -8,12 +8,12 @@
 
 
 ServoDriver servodriver; 
-//PowerMonitor powermonitor; 
+PowerMonitor powermonitor; 
 SolarTracker solartracker; 
 
 
-Task<ServoDriver> servo_task = {500,0, &servodriver, &ServoDriver::set,0}; 
-//Task<PowerMonitor> power_task {5000,0, &powermonitor, &PowerMonitor::takeReading}; 
+Task<ServoDriver> servo_task = {100,0, &servodriver, &ServoDriver::set,0}; 
+Task<PowerMonitor> power_task {100,0, &powermonitor, &PowerMonitor::takeReading}; 
 Task<SolarTracker> track_task {100,0, &solartracker, &SolarTracker::findAngle,0}; 
 
 
@@ -21,7 +21,18 @@ template <typename T>
 int executeTask(Task <T> &task, int argument){ 
   if(millis() - task.last_run_time >= task.interval){ 
      task.last_run_time = millis(); 
-     Serial.print(argument);
+   
+     task.last_output = (task.object->*task.execute)(argument);
+     return task.last_output; 
+    
+  }
+  return task.last_output; 
+}
+
+int Transmit(ServoDriver servo, PowerMonitor power, SolarTracker solar){ 
+  if(millis() - task.last_run_time >= task.interval){ 
+     task.last_run_time = millis(); 
+   
      task.last_output = (task.object->*task.execute)(argument);
      return task.last_output; 
     
@@ -43,14 +54,14 @@ void setup() {
 
   Serial.println("setup"); 
   servodriver.begin();  
-  //powermonitor.begin(); 
+  powermonitor.begin(); 
   solartracker.begin(); 
   delay(2000);
 }
 
 void loop() {
   //Serial.println("loop");
-  //executeTask(power_task,0); 
+  executeTask(power_task,0); 
   sun_angle = executeTask(track_task,0);  
 
   executeTask(servo_task,sun_angle);

@@ -17,7 +17,7 @@ void ServoDriver::begin(){
 }
 
 int ServoDriver::set(int position){ 
-    Serial.print(position);
+   
   
     /*Serial.print("position: "); 
     Serial.print(position); 

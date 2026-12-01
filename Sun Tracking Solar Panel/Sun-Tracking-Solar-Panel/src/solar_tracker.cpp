@@ -1,5 +1,6 @@
 #include "solar_tracker.h" 
 #include <Arduino.h> 
+#define DEADBAND 3
 
 
 
@@ -55,16 +56,12 @@ void SolarTracker::readSensors(){
     
     Serial.print("Sensor Readings: "); 
     for( int i = 0; i < 4; i++){ 
-        int adc = analogRead(_sensor_pins[i]); 
+        adc = analogRead(_sensor_pins[i]); 
         sensor_readings[reading_num][i] = adc;  
-        //adc = analogRead(_sensor_pins[i]); 
-        //sensor_voltages[i] = adc*5.0/1023.0; 
-        //sensor_currents[i] = sensor_voltages[i]/ RESISTORVALUE; 
-        //sensor_readings[reading_num][i] = adc;
         Serial.print(adc); 
         Serial.print(" "); 
-
     }
+
     Serial.print("\n");
     reading_num++; 
     
@@ -75,7 +72,6 @@ int SolarTracker::findAngle(int unused){
     //Serial.print("reading_num: ");
     //Serial.print(reading_num);
     //Serial.print("\n");
-     
      
     if (reading_num < 9) { 
         readSensors(); 
@@ -101,13 +97,16 @@ int SolarTracker::findAngle(int unused){
             return sun_angle;
         }
         
-        int weighted_average = static_cast<int>( weighted_sum / sum + 1) ; 
-        sun_angle = weighted_average; 
+        int weighted_average = static_cast<int>( weighted_sum / sum + 1); 
+
+        if (weighted_average > sun_angle + DEADBAND || weighted_average < sun_angle - DEADBAND ){
+            sun_angle = weighted_average; 
+            Serial.print("Sun_angle: "); 
+            Serial.print(sun_angle); 
+            Serial.print("\n"); 
+
+        } 
     } 
-    Serial.print("Sun_angle: "); 
-    Serial.print(sun_angle); 
-    Serial.print("\n");                                                          
+                                                      
     return sun_angle; 
-
-
 }
