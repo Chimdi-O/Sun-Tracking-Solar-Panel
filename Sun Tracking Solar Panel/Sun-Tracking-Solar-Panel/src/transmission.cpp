@@ -1,11 +1,10 @@
+/*
 
 
 // transmission.cpp - Bluetooth LE data link for the tracker. See transmission.h.
 // EEE3035 Group 8, data link (AM), 1 Dec 2026.
 #include "transmission.h"
 
-#include <Adafruit_INA219.h>
-#include <Wire.h>
 #include <math.h>
 #include <stdarg.h>
 
@@ -15,34 +14,27 @@
 #endif
 
 // ------------------------------------------------------------------ settings
-// INA219 addresses as labelled in power_monitor.h (0 = not fitted).
-enum { TRK, FIX, ARD, MOT, NCH };
-static const uint8_t kAddress[NCH] = {
-    0x41,  // TRK "Tracking System": the tracked panel
-    0x40,  // FIX "Solar Panel": the fixed reference panel
-    0x43,  // ARD "Arduino": the Nano's supply branch   } the tracker's own
-    0x42,  // MOT "Motor": the servo's supply branch     } use = ARD + MOT
-};
-static const char* const kName[NCH] = {"trk", "fix", "ard", "mot"};
+static const char* const kName[NCH] = {"trk", "fix", "ard"};
 
 static const uint32_t kLiveMs = 1000;     // a live line every second
 static const uint32_t kMinuteMs = 60000;  // a record every minute
 static const uint32_t kMinSamples = 20;   // a minute with fewer readings is not logged
 
-// ------------------------------------------------------------- power sensors
-static Adafruit_INA219 ina[NCH] = {Adafruit_INA219(kAddress[TRK]), Adafruit_INA219(kAddress[FIX]),
-                                   Adafruit_INA219(kAddress[ARD]), Adafruit_INA219(kAddress[MOT])};
-static bool found[NCH];  // answered at begin()
+// ------------------------------------------------------------------- means
 static float live_volts = NAN, minute_volts = NAN;  // latest supply voltage (V) this second / minute
 
-// Mean power of each sensor (mW) since clear().
+// Mean power of each channel (mW) since clear(). NAN readings are skipped.
 struct Mean {
   double sum[NCH];
   uint32_t n[NCH];
   void clear() {
     for (int c = 0; c < NCH; c++) { sum[c] = 0; n[c] = 0; }
   }
-  void add(int c, float mw) { sum[c] += mw; n[c]++; }
+  void add(int c, float mw) {
+    if (isnan(mw)) return;
+    sum[c] += mw;
+    n[c]++;
+  }
   float get(int c) const { return n[c] ? float(sum[c] / n[c]) : NAN; }
 };
 static Mean live_mean, minute_mean;
@@ -51,14 +43,12 @@ static Mean live_mean, minute_mean;
 struct Record {
   uint32_t seq;       // 1, 2, 3, ... since power-on
   uint32_t start_ms;  // millis() when the minute started
-  float mw[NCH];      // minute means (mW); NAN = that sensor gave nothing
+  float mw[NCH];      // minute means (mW); NAN = that channel gave nothing
   float volts;        // supply voltage (V) at the end of the minute
   int16_t sun;        // sun angle at the end of the minute, as Chimdi's code has it
-  int16_t servo;      // servo position at the end of the minute; -1 = not given
-  uint16_t samples;   // readings in the minute (about 618 at 97 ms)
+  uint16_t samples;   // readings in the minute
   uint16_t run;       // test run id from the phone (0 = no test)
   char panel;         // panel on the tracker, A or B
-  bool moved;         // the servo moved during the minute
 };
 static Record* store = nullptr;  // ring of the newest records
 static uint32_t store_size = 0;
@@ -73,8 +63,7 @@ static const Record* kept(uint32_t seq) {
 // --------------------------------------------------------------------- state
 static uint32_t boot_id;  // random per power-on, so the phone can tell restarts apart
 static uint32_t live_start, minute_start, samples;
-static int sun = -1, servo = -1;
-static bool servo_given = false, moved = false;
+static int sun = -1;
 static int run = 0;
 static char panel = 'A';
 static uint32_t resend_next = 0, resend_last = 0;  // missed records being sent again
@@ -225,23 +214,9 @@ struct Line {
   }
 };
 
-// The tracker's own use: every fitted consumption sensor (unknown if one gave nothing).
-static float ownUse(const float mw[NCH]) {
-  if (!kAddress[ARD] && !kAddress[MOT]) return NAN;
-  float sum = 0;
-  for (int c = ARD; c <= MOT; c++) {
-    if (!kAddress[c]) continue;
-    if (isnan(mw[c])) return NAN;
-    sum += mw[c];
-  }
-  return sum;
-}
-
 static void addPowers(Line& l, const float mw[NCH], float v) {
   for (int c = 0; c < NCH; c++)
     if (!isnan(mw[c])) l.add(" %s=%.1f", kName[c], mw[c]);
-  const float use = ownUse(mw);
-  if (!isnan(use)) l.add(" use=%.1f", use);
   if (!isnan(v)) l.add(" V=%.3f", v);
 }
 
@@ -259,7 +234,6 @@ static void formatRecord(const Record& r, Line& l) {
         (unsigned)r.samples);
   addPowers(l, r.mw, r.volts);
   l.add(" sun=%d", r.sun);
-  if (r.servo >= 0) l.add(" srv=%d mov=%d", r.servo, r.moved ? 1 : 0);
   l.add(" run=%u p=%c", (unsigned)r.run, r.panel);
   finish(l);
 }
@@ -267,8 +241,6 @@ static void formatRecord(const Record& r, Line& l) {
 static void formatStatus(Line& l) {
   l.add("H fw=ble1 boot=%08lX up=%.1f rec=%lu keep=%lu run=%d p=%c", (unsigned long)boot_id,
         millis() / 1000.0, (unsigned long)newest, (unsigned long)store_size, run, panel);
-  for (int c = 0; c < NCH; c++)
-    if (kAddress[c]) l.add(" %s=%s", kName[c], found[c] ? "ok" : "missing");
   finish(l);
 }
 
@@ -277,7 +249,6 @@ static void startMinute(uint32_t at) {
   minute_mean.clear();
   minute_volts = NAN;
   samples = 0;
-  moved = false;
   minute_start = at;
 }
 
@@ -286,15 +257,13 @@ static void closeMinute(uint32_t now) {
     Record r;
     r.seq = newest + 1;
     r.start_ms = minute_start;
-    for (int c = 0; c < NCH; c++)  // a sensor read fewer than kMinSamples times counts as missing
+    for (int c = 0; c < NCH; c++)  // a channel with fewer than kMinSamples readings counts as missing
       r.mw[c] = minute_mean.n[c] >= kMinSamples ? minute_mean.get(c) : NAN;
     r.volts = minute_volts;
     r.sun = (int16_t)sun;
-    r.servo = servo_given ? (int16_t)servo : (int16_t)-1;
     r.samples = samples > 65535 ? 65535 : (uint16_t)samples;
     r.run = (uint16_t)run;
     r.panel = panel;
-    r.moved = moved;
     if (store_size > 0) store[(r.seq - 1) % store_size] = r;
     newest = r.seq;
     Line l;
@@ -313,13 +282,6 @@ static void closeMinute(uint32_t now) {
 Transmission::Transmission() {}
 
 bool Transmission::begin(const char* name) {
-  // Power sensors: Adafruit's 32 V / 2 A setting, 0.1 mA steps.
-  bool all_found = true;
-  for (int c = 0; c < NCH; c++) {
-    found[c] = kAddress[c] != 0 && ina[c].begin();
-    if (kAddress[c] != 0 && !found[c]) all_found = false;
-  }
-
   // Minute store: 8 days in PSRAM (the Nano ESP32 has 8 MB), else 1 day in RAM.
   store_size = 8 * 1440;
   store = (Record*)ps_malloc(store_size * sizeof(Record));
@@ -338,25 +300,19 @@ bool Transmission::begin(const char* name) {
   formatStatus(l);
   Serial.print("\n[tx] ");
   Serial.print(l.text);
-  return all_found;
+  return store_size > 0;
 }
 
-int Transmission::update(int sun_angle) {
+int Transmission::update(const Packet& packet) {
   const uint32_t now = millis();
-  sun = sun_angle;
+  sun = packet.sun;
 
-  // 1. One reading of each power sensor. P = bus voltage x current: the
-  //    INA219's own power register only has 2 mW steps.
+  // 1. Take the readings from the packet into the second and minute means.
   for (int c = 0; c < NCH; c++) {
-    if (!found[c]) continue;
-    const float v = ina[c].getBusVoltage_V();
-    if (!ina[c].success()) continue;
-    const float ma = ina[c].getCurrent_mA();
-    if (!ina[c].success()) continue;
-    live_mean.add(c, v * ma);
-    minute_mean.add(c, v * ma);
-    if (c == ARD || (c == MOT && !found[ARD])) live_volts = minute_volts = v;
+    live_mean.add(c, packet.mw[c]);
+    minute_mean.add(c, packet.mw[c]);
   }
+  if (!isnan(packet.volts)) live_volts = minute_volts = packet.volts;
   samples++;
 
   // 2. Run or panel changed from the phone: drop the part-minute and start
@@ -377,7 +333,6 @@ int Transmission::update(int sun_angle) {
     l.add("L up=%.1f", now / 1000.0);
     addPowers(l, mw, live_volts);
     l.add(" sun=%d", sun);
-    if (servo_given) l.add(" srv=%d", servo);
     l.add(" run=%d p=%c rec=%lu", run, panel, (unsigned long)newest);
     finish(l);
     linkSend(l.text);
@@ -421,10 +376,7 @@ int Transmission::update(int sun_angle) {
   return linkUp() ? 1 : 0;
 }
 
-void Transmission::setServo(int position) {
-  if (servo_given && position != servo) moved = true;
-  servo = position;
-  servo_given = true;
-}
-
 bool Transmission::connected() { return linkUp(); }
+
+
+*/

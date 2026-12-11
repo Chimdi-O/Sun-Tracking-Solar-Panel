@@ -8,9 +8,8 @@ void ServoDriver::begin(){
     servo.attach(PIN); 
 }
 
-int ServoDriver::set(int position){ 
+void ServoDriver::set(int position){ 
     if (position != servo.read()){
         servo.write(position); 
      }
-    return 0; 
-}
+    } 

@@ -2,7 +2,7 @@
 #include <Arduino.h>
 
 
-#define SENSOR1 A0 
+#define SENSOR1 A0
 #define SENSOR2 A1
 #define SENSOR3 A2
 #define SENSOR4 A3

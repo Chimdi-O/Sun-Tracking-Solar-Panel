@@ -1,8 +1,6 @@
 #include "solar_tracker.h" 
 #include <Arduino.h> 
-#define DEADBAND 3
-
-
+#define DEADBAND 5
 
 
 SolarTracker::SolarTracker(){} 
@@ -94,6 +92,7 @@ int SolarTracker::findAngle(int unused){
         }
 
         if (sum == 0) {
+             
             return sun_angle;
         }
         
@@ -102,6 +101,7 @@ int SolarTracker::findAngle(int unused){
         if (weighted_average > sun_angle + DEADBAND || weighted_average < sun_angle - DEADBAND ){
             sun_angle = weighted_average; 
             Serial.print("Sun_angle: "); 
+            
             Serial.print(sun_angle); 
             Serial.print("\n"); 
 

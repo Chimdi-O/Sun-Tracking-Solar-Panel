@@ -2,22 +2,20 @@
 
 
 ServoDriver::ServoDriver(){ 
+    moving = false; 
 }
 
 void ServoDriver::begin(){ 
     servo.attach(PIN); 
-    servo.write(83);
+    //servo.write(83);
 
 
-    while (!set(83)) { 
-        delay(700);
+    while (!set(90)) { 
+        delay(100);
     }; 
-
-
 }
 
 int ServoDriver::set(int position){ 
-   
   
     /*Serial.print("position: "); 
     Serial.print(position); 
@@ -25,12 +23,12 @@ int ServoDriver::set(int position){
     Serial.print(_current_position); 
     Serial.println("moving!"); */
     
-    
 
     if (position != _current_position){
-       
+        moving = true; 
+        
 
-        _current_position = constrain(_current_position,20,146); 
+        _current_position = constrain(_current_position,30,150); 
 
         if ( position > _current_position){ 
    
@@ -45,7 +43,7 @@ int ServoDriver::set(int position){
         }
 
     }
+    moving = false; 
     return 1; 
-    
 
     } 

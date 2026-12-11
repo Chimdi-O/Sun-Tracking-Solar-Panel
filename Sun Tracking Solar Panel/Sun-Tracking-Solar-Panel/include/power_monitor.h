@@ -19,6 +19,11 @@ class PowerMonitor{
         PowerMonitor(); 
         bool begin(TwoWire *theWire = &Wire); 
         int takeReading(int unused );
+        float readings[4]; //[panel current, nano poewr, sensor power, servo power]
+        int panel_current; 
+        int nano_power; 
+        int sensor_power; 
+        int servo_power; 
         //void powerSave(bool enable); 
        
 

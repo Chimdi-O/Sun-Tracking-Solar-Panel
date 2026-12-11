@@ -13,7 +13,7 @@ bool PowerMonitor::begin(TwoWire *the_wire){
         Serial.print("where?"); 
         delay(100); 
     }
-        _sensors[0].setCalibration_16V_400mA();
+        _sensors[0].setCalibration_16V_400mA(); 
     if(! _sensors[1].begin(the_wire) ){ 
         all_ok = false;
     }else if (! _sensors[2].begin(the_wire)){ 
@@ -27,16 +27,23 @@ bool PowerMonitor::begin(TwoWire *the_wire){
 }  
 
 int PowerMonitor::takeReading(int unused){ 
-
-    Serial.print(" Panel: ");
-    Serial.print(_sensors[0].getPower_mW());
-    Serial.print("  Motor:");
-    Serial.print(_sensors[1].getPower_mW());
+    _sensors[1].getp
+    Serial.print("Panel: ");
+    readings[0] =  _sensors[0].getShuntVoltage_mV()/0.1; 
+    Serial.print(readings[0]); 
+    Serial.print(" mA ");
+    Serial.print("  Servo: ");
+    readings[1] = _sensors[1].getBusVoltage_V() * _sensors[1].getCurrent_mA(); 
+    Serial.print(readings[1]); 
+    Serial.print(" mW "); 
     Serial.print("  Tracking System: ");
-    Serial.print(_sensors[2].getPower_mW());
+    readings[2] = _sensors[2].getBusVoltage_V() * _sensors[2].getCurrent_mA(); 
+    Serial.print(readings[2]); 
+    Serial.print(" mW "); 
     Serial.print("  Arduino: ");
-    Serial.print(_sensors[3].getPower_mW());
-
+    readings[3] = _sensors[3].getBusVoltage_V() * _sensors[3].getCurrent_mA(); 
+    Serial.print(readings[3]); 
+    Serial.print(" mW "); 
     Serial.print("\n");
     /*
 
